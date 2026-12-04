@@ -1,5 +1,6 @@
 import { Controls } from '@/components/register/controls';
 import { SummaryDialog } from '@/components/register/summary-dialog';
+import { StatutorySchedule } from '@/components/register/statutory-schedule';
 import { useSettings } from '@/lib/settings-context';
 import { useT } from '@/lib/i18n';
 import { schedulesForYear,closeYear,db } from '@/lib/local-db';
@@ -80,6 +81,7 @@ const searchSchema = z.object({
   q: z.string().optional().catch(undefined),
   minPrice: z.coerce.number().optional().catch(undefined),
   maxPrice: z.coerce.number().optional().catch(undefined),
+  view: z.enum(["monthly", "statutory"]).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_app/schedule")({
@@ -122,7 +124,7 @@ function compare(a: YearSchedule, b: YearSchedule, key: SortKey, dir: SortDir): 
 }
 
 function SchedulePage() {
-  const { year, sort, dir, category, catDir, q, minPrice, maxPrice } = Route.useSearch();
+  const { year, sort, dir, category, catDir, q, minPrice, maxPrice, view } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: assets, isLoading, error } = useAssets();
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -368,7 +370,11 @@ function SchedulePage() {
         </div>
       )}
 
-      {schedules.length > 0 && (
+      <div role="tablist" className="inline-flex rounded-md border border-border bg-muted p-1">
+        {(["monthly","statutory"] as const).map(v=><Button key={v} role="tab" aria-selected={(view??"monthly")===v} size="sm" variant={(view??"monthly")===v?"default":"ghost"} onClick={()=>navigate({search:(prev:Search)=>({...prev,view:v==="monthly"?undefined:v})})}>{t(v==="monthly"?"Monthly view":"Statutory asset schedule")}</Button>)}
+      </div>
+      {view==="statutory" && schedules.length>0 && <StatutorySchedule schedules={schedules} year={year}/>}
+      {view!=="statutory" && schedules.length > 0 && (
         <div className="rounded-lg border border-border bg-card overflow-auto max-h-[calc(100vh-240px)]">
           <table className="w-full text-xs">
             <thead className="bg-muted text-muted-foreground">
