@@ -428,7 +428,7 @@ function SchedulePage() {
                         <td className="text-right p-2 font-mono text-muted-foreground">
                           {(s.asset.rate_per_year * 100).toFixed(1)}%
                         </td>
-                        <td className="text-right p-2 font-mono text-muted-foreground">{fmt(s.monthlyDepreciation)}</td>
+                        <td className="text-right p-2 font-mono text-muted-foreground">{s.status==='Fully depreciated'?'–':fmt(s.monthlyDepreciation)}</td>
                         {s.displayMonths.map((m, i) => (
                           <td key={i} className="text-right p-2 font-mono">{fmt(m)}</td>
                         ))}

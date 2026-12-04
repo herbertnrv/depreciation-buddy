@@ -4,6 +4,7 @@ import { useT } from '@/lib/i18n';
 import { SettingsDialog } from '@/components/register/settings-dialog';
 import { Button } from '@/components/ui/button';
 import { useEffect } from 'react';
+import { useAssets } from '@/lib/use-assets';
 import { Toaster } from "@/components/ui/sonner";
 
 export const Route = createFileRoute("/_app")({
@@ -14,7 +15,8 @@ function AppLayout() {
   const { pathname } = useLocation();
   const {settings,update}=useSettings(); const t=useT();
   useEffect(()=>{document.documentElement.lang=settings.language.toLowerCase();},[settings.language]);
-  const overdue=!settings.lastManualBackup || Date.now()-Date.parse(settings.lastManualBackup)>7*86400000;
+  const {data:registerAssets=[]}=useAssets();
+  const overdue=registerAssets.length>0&&(!settings.lastManualBackup || Date.now()-Date.parse(settings.lastManualBackup)>7*86400000);
   const link = (to: string, label: string) => (
     <Link
       to={to}

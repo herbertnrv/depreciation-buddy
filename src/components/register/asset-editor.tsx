@@ -34,7 +34,7 @@ export function AssetEditor({open,onClose,asset,assets}:{open:boolean;onClose:()
  {numberField('purchase_price','Purchase price')}{numberField('additional_costs','Additional acquisition costs')}{numberField('residual_value','Residual value')}
  <Choice label="Depreciation method" value={form.method==='straight-line'?'Straight-line':form.method==='declining-balance'?'Declining balance':'No depreciation'} options={['Straight-line','Declining balance','No depreciation']} onChange={v=>set('method',v==='Straight-line'?'straight-line':v==='Declining balance'?'declining-balance':'none')}/>
  <Entry label="Useful life (months)" type="number" value={form.useful_life_months||0} onChange={v=>{set('useful_life_months',Number(v));set('rate_per_year',Number(v)>0?12/Number(v):0);}}/>
- <Choice label="Useful life (months)" value={String(form.useful_life_months||60)} options={[...new Set(['12','24','60','120','240',String(form.useful_life_months||60)])]} onChange={v=>{set('useful_life_months',Number(v));set('rate_per_year',12/Number(v));}}/>
+ <Choice label="Useful life — quick selection (months)" value={String(form.useful_life_months||60)} options={[...new Set(['12','24','60','120','240',String(form.useful_life_months||60)])]} onChange={v=>{set('useful_life_months',Number(v));set('rate_per_year',12/Number(v));}}/>
  <Entry label="Rate" type="number" value={Number((form.rate_per_year*100).toFixed(8))} onChange={v=>{set('rate_per_year',Number(v)/100);set('useful_life_months',Number(v)>0?1200/Number(v):0);}}/>
  {form.method==='declining-balance'&&numberField('declining_factor','Declining factor')}
  <Entry label="Currency" value={form.currency||settings.reportingCurrency} onChange={v=>set('currency',v.toUpperCase())}/>{numberField('exchange_rate','Exchange rate')}

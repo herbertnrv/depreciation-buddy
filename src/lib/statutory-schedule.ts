@@ -75,3 +75,31 @@ export function filterSchedules(list: YearSchedule[], f: StatFilter): YearSchedu
     if (f.status && statusKey(s) !== f.status) return false;
     return true; });
 }
+export type CheckIssue = { check: 'formula' | 'opening' | 'views'; scope: string; diff: number };
+const off = (a: number, b: number) => Math.abs(a - b) > 0.5;
+/** Controls for the statutory schedule; tolerance of 0.5 currency units for display rounding. */
+export function statutoryChecks(schedules: YearSchedule[], prior: YearSchedule[], viewTotals: Record<string, number>[], tolerance = 0.5): CheckIssue[] {
+  const issues: CheckIssue[] = [], rows = statutoryRows(schedules);
+  const label = (s: YearSchedule) => `${s.asset.asset_number || ''} ${s.asset.description}`.trim();
+  const byId = new Map<string, StatRow[]>(); for (const r of rows) byId.set(r.id, [...(byId.get(r.id) || []), r]);
+  const test = (scope: string, own: Record<AmountKey, number>, eng: { cost: number; acc: number; nbv: number }) => {
+    for (const [d] of [[own.costOpen + own.costAdd - own.costDisp + own.costTransfer - own.costClose], [own.accOpen + own.depr + own.impairment - own.reversal - own.accDisp + own.accTransfer - own.accClose], [own.costClose - own.accClose - own.nbvClose], [own.costClose - eng.cost], [own.accClose - eng.acc], [own.nbvClose - eng.nbv]]) if (Math.abs(d) > tolerance) { issues.push({ check: 'formula', scope, diff: d }); break; } };
+  for (const s of schedules) test(label(s), sumRows(byId.get(s.asset.id) || []), { cost: s.closingCost, acc: s.closingAccumulated, nbv: s.closingNBV });
+  for (const cls of CLASS_ORDER) { const ids = new Set(rows.filter(r => r.cls === cls).map(r => r.id)); if (!ids.size) continue; const g = rows.filter(r => r.cls === cls), t = sumRows(g);
+    for (const d of [t.costClose - t.costOpen - t.costAdd + t.costDisp - t.costTransfer, t.accClose - t.accOpen - t.depr - t.impairment + t.reversal + t.accDisp - t.accTransfer, t.costClose - t.accClose - t.nbvClose]) if (Math.abs(d) > tolerance) { issues.push({ check: 'formula', scope: CLASS_LABEL[cls], diff: d }); break; } }
+  const all = schedules.reduce((a, s) => ({ cost: a.cost + s.closingCost, acc: a.acc + s.closingAccumulated, nbv: a.nbv + s.closingNBV }), { cost: 0, acc: 0, nbv: 0 });
+  test('TOTAL', sumRows(rows), all);
+  const p = new Map(prior.map(s => [s.asset.id, s]));
+  for (const s of schedules) { const q = p.get(s.asset.id), oc = q?.closingCost ?? 0, oa = q?.closingAccumulated ?? 0;
+    if (Math.abs(s.openingCost - oc) > tolerance || Math.abs(s.openingAccumulated - oa) > tolerance) issues.push({ check: 'opening', scope: label(s), diff: (s.openingCost - s.openingAccumulated) - (oc - oa) }); }
+  const monthly = { nbvClose: all.nbv, depr: schedules.reduce((t, s) => t + s.yearDepreciation, 0), display: schedules.reduce((t, s) => t + s.displayMonths.reduce((x, y) => x + y, 0), 0) };
+  viewTotals.forEach((v, i) => { const d = Math.max(Math.abs(v.nbvClose - monthly.nbvClose), Math.abs(v.depr - monthly.depr), Math.abs(Math.round(v.depr) - monthly.display) > 1 ? Math.abs(Math.round(v.depr) - monthly.display) : 0); if (d > tolerance) issues.push({ check: 'views', scope: ['Totals per group', 'Assets per group', 'All assets'][i] || String(i), diff: d }); });
+  void off; return issues;
+}
+/** Proposes numbers for assets without one, using PREFIX-0001 per category; existing numbers are never reused. */
+export function proposeNumbers(assets: { id: string; asset_number: string | null; category: string; description: string; purchase_date: string }[]) {
+  const used = new Set(assets.map(a => (a.asset_number || '').trim()).filter(Boolean));
+  return [...assets].filter(a => !(a.asset_number || '').trim()).sort((a, b) => a.category.localeCompare(b.category) || a.purchase_date.localeCompare(b.purchase_date)).map(a => {
+    const prefix = a.category.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase() || 'AST'; let n = 1; while (used.has(`${prefix}-${String(n).padStart(4, '0')}`)) n++;
+    const number = `${prefix}-${String(n).padStart(4, '0')}`; used.add(number); return { id: a.id, category: a.category, description: a.description, number }; });
+}

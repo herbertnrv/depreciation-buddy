@@ -4,6 +4,11 @@ import { Label } from '@/components/ui/label';
 import { FileText, Printer, FileSpreadsheet, ChevronDown, ChevronRight, ArrowUp, ArrowDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { schedulesForYear } from '@/lib/local-db';
+import { statutoryChecks } from '@/lib/statutory-schedule';
+import { statutoryTable } from '@/lib/statutory-export';
 import { downloadStatutoryPDF, printStatutory, downloadStatutoryExcel, type ReportLang, type ReportMode } from '@/lib/statutory-export';
 import { money, dateLabel } from '@/lib/asset-model';
 import { useSettings } from '@/lib/settings-context';
@@ -42,8 +47,14 @@ export function StatutorySchedule({ schedules, year }: { schedules: YearSchedule
   const isFiltered = Object.values(filter).some(v => v !== undefined && v !== '');
   const input = (m: ReportMode) => ({ rows, year, mode: m, dir, lang, filtered: isFiltered, settings });
   const run = (fn: () => void) => { try { fn(); } catch (e) { toast.error(t((e as Error).message)); } };
+  const prior = useQuery({ queryKey: ['report', year - 1, 'prior', schedules, settings], queryFn: () => schedulesForYear(year - 1, settings) });
+  const issues = useMemo(() => { if (!prior.data) return null; const allRows = statutoryRows(schedules);
+    const views = (['summary', 'grouped', 'flat'] as const).map(m => { const tot = statutoryTable({ rows: allRows, mode: m, dir: 'asc', lang: 'EN' }).body.at(-1)!.cells.slice(-14) as number[]; return Object.fromEntries(AMOUNT_KEYS.map((k, i) => [k, tot[i]])); });
+    return statutoryChecks(schedules, prior.data, views); }, [schedules, prior.data]);
   const kpis = [['Acquisition cost', total.costClose], ['Depreciation for the year', total.depr], ['Accumulated depreciation and impairment', total.accClose], ['Book value', total.nbvClose], ['31.12. prior year', total.nbvPrior]] as const;
   return <div className="space-y-6">
+    {issues && (issues.length ? <div role="alert" className="rounded-lg border-2 border-destructive bg-destructive/10 p-3 text-sm text-destructive"><p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" />{t('Schedule controls')}: {issues.length}</p><ul className="mt-2 list-disc pl-6 space-y-0.5">{issues.slice(0, 20).map((i, n) => <li key={n}>{t(i.check === 'formula' ? 'Roll-forward formulas' : i.check === 'opening' ? 'Opening = prior-year closing' : 'View totals = monthly view')} — {t(i.scope)}: {t('Difference')} {f(i.diff)}</li>)}</ul></div>
+      : <p className="flex items-center gap-2 text-sm text-primary"><CheckCircle2 className="h-4 w-4" />{t('All controls passed')}: {t('Roll-forward formulas')} · {t('Opening = prior-year closing')} · {t('View totals = monthly view')}</p>)}
     <div className="grid grid-cols-2 gap-3 md:grid-cols-5">{kpis.map(([k, v]) => <div key={k} className="rounded-lg border border-border bg-card p-3"><p className="text-xs text-muted-foreground">{t(k)}{k === '31.12. prior year' ? ` (${t('Book value')})` : ''}</p><p className="mt-1 text-lg font-semibold font-mono text-right">{f(v)}</p><p className="text-[10px] text-right text-muted-foreground">{cur}</p></div>)}</div>
     <div className="flex flex-wrap items-end gap-3 rounded-md border border-border bg-card/50 p-3">
       <div className="flex flex-col gap-1"><Label className="text-xs">{t('Search inv. no., description, location, supplier, invoice')}</Label><Input className="w-64 h-9" value={filter.text || ''} onChange={e => set({ text: e.target.value })} /></div>

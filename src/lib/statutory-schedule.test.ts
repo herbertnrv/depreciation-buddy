@@ -48,3 +48,18 @@ it('report table has no month columns; summary mode has only group totals and to
   expect(title(2026, 'DEEN')).toBe('Anlagespiegel zum 31.12.2026 / Fixed Asset Schedule');
   expect(label('Book value', 'DEEN')).toBe('Buchwert / Book value');
 });
+import { statutoryChecks, proposeNumbers } from './statutory-schedule';
+it('controls pass for consistent data incl. impairment and catch differences', () => {
+  const a = { ...base, impairments: [{ date: '2026-03-01', amount: 6000000, reason: 'x' }] };
+  const now = [computeYearSchedule(a, 2026)], prior = [computeYearSchedule(a, 2025)];
+  const t = sumRows(statutoryRows(now)); const views = [t, t, t];
+  expect(statutoryChecks(now, prior, views)).toEqual([]);
+  expect(statutoryChecks(now, [], views).map(i => i.check)).toEqual(['opening']);
+  expect(statutoryChecks(now, prior, [t, { ...t, nbvClose: t.nbvClose + 1000 }, t]).map(i => i.check)).toEqual(['views']);
+  const broken = [{ ...now[0], closingAccumulated: now[0].closingAccumulated + now[0].impairment }];
+  expect(statutoryChecks(broken, prior, views).some(i => i.check === 'formula')).toBe(true);
+});
+it('proposes unique numbers only for assets without number', () => {
+  const p = proposeNumbers([{ id: '1', asset_number: 'KIT-0001', category: 'Kitchen', description: 'a', purchase_date: '2020-01-01' }, { id: '2', asset_number: null, category: 'Kitchen', description: 'b', purchase_date: '2021-01-01' }, { id: '3', asset_number: ' ', category: 'Kitchen', description: 'c', purchase_date: '2022-01-01' }]);
+  expect(p.map(x => [x.id, x.number])).toEqual([['2', 'KIT-0002'], ['3', 'KIT-0003']]);
+});
