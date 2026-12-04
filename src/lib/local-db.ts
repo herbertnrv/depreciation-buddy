@@ -1,3 +1,4 @@
+import { numberPrefix } from './statutory-schedule';
 import Dexie, { type Table } from 'dexie';
 import { computeYearSchedule, normalizeAsset, scheduleVisible, type AssetInput, type YearSchedule } from './depreciation';
 import { DEFAULT_SETTINGS, type Settings } from './asset-model';
@@ -117,7 +118,7 @@ export async function assignAssetNumbers(plan:{id:string;number:string}[]){
    await db().fixed_assets.update(p.id,{asset_number:p.number});a.asset_number=p.number;await logChanges(p.id,'Edit',{asset_number:null},{asset_number:p.number});}
  });await automaticSnapshot();
 }
-export async function autoNumber(category:string) { const prefix=category.replace(/[^a-zA-Z]/g,'').slice(0,3).toUpperCase()||'AST';const assets=await localAssets.list();let n=1;while(assets.some(a=>a.asset_number===`${prefix}-${String(n).padStart(4,'0')}`))n++;return `${prefix}-${String(n).padStart(4,'0')}`; }
+export async function autoNumber(category:string) { const prefix=numberPrefix(category);const assets=await localAssets.list();let n=1;while(assets.some(a=>a.asset_number===`${prefix}-${String(n).padStart(4,'0')}`))n++;return `${prefix}-${String(n).padStart(4,'0')}`; }
 export async function schedulesForYear(year:number,settings?:Settings):Promise<YearSchedule[]> {
   const closed=await db().closed_years.get(year);if(closed)return closed.schedules;
   const prefs=settings||await getSettings();const assets=await localAssets.list();const live=assets.map(a=>computeYearSchedule(a,year,prefs));

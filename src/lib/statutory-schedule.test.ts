@@ -63,3 +63,8 @@ it('proposes unique numbers only for assets without number', () => {
   const p = proposeNumbers([{ id: '1', asset_number: 'KIT-0001', category: 'Kitchen', description: 'a', purchase_date: '2020-01-01' }, { id: '2', asset_number: null, category: 'Kitchen', description: 'b', purchase_date: '2021-01-01' }, { id: '3', asset_number: ' ', category: 'Kitchen', description: 'c', purchase_date: '2022-01-01' }]);
   expect(p.map(x => [x.id, x.number])).toEqual([['2', 'KIT-0002'], ['3', 'KIT-0003']]);
 });
+it('numbers oldest first, natural description, then location, per prefix, incl. disposed', () => {
+  const r = (id: string, d: string, desc: string, loc: string, cat = 'Kitchen', num: string | null = null) => ({ id, asset_number: num, category: cat, description: desc, purchase_date: d, location: loc, disposal_date: '2024-01-01' });
+  const p = proposeNumbers([r('a', '2020-05-01', 'fridge 10', 'A'), r('b', '2020-05-01', 'fridge 2', 'B'), r('c', '2019-01-01', 'oven', 'A'), r('d', '2020-05-01', 'fridge 2', 'A'), r('e', '2018-01-01', 'bed', 'R', 'Hotel'), r('x', '2010-01-01', 'old', 'A', 'Kitchen', 'kit-0002')]);
+  expect(p.map(x => [x.id, x.number])).toEqual([['e', 'HOT-0001'], ['c', 'KIT-0001'], ['d', 'KIT-0003'], ['b', 'KIT-0004'], ['a', 'KIT-0005']]);
+});

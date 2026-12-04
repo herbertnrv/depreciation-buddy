@@ -96,10 +96,17 @@ export function statutoryChecks(schedules: YearSchedule[], prior: YearSchedule[]
   viewTotals.forEach((v, i) => { const d = Math.max(Math.abs(v.nbvClose - monthly.nbvClose), Math.abs(v.depr - monthly.depr), Math.abs(Math.round(v.depr) - monthly.display) > 1 ? Math.abs(Math.round(v.depr) - monthly.display) : 0); if (d > tolerance) issues.push({ check: 'views', scope: ['Totals per group', 'Assets per group', 'All assets'][i] || String(i), diff: d }); });
   void off; return issues;
 }
-/** Proposes numbers for assets without one, using PREFIX-0001 per category; existing numbers are never reused. */
-export function proposeNumbers(assets: { id: string; asset_number: string | null; category: string; description: string; purchase_date: string }[]) {
-  const used = new Set(assets.map(a => (a.asset_number || '').trim()).filter(Boolean));
-  return [...assets].filter(a => !(a.asset_number || '').trim()).sort((a, b) => a.category.localeCompare(b.category) || a.purchase_date.localeCompare(b.purchase_date)).map(a => {
-    const prefix = a.category.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase() || 'AST'; let n = 1; while (used.has(`${prefix}-${String(n).padStart(4, '0')}`)) n++;
-    const number = `${prefix}-${String(n).padStart(4, '0')}`; used.add(number); return { id: a.id, category: a.category, description: a.description, number }; });
+/** Same prefix as the asset form's Auto-number button. */
+export function numberPrefix(category: string) { return category.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase() || 'AST'; }
+const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/** Proposes PREFIX-0001 numbers for assets without one: oldest purchase first, then description (natural), then location; existing numbers are never reused. */
+export function proposeNumbers(assets: { id: string; asset_number: string | null; category: string; description: string; purchase_date: string; location?: string | null }[]) {
+  const used = new Set(assets.map(a => (a.asset_number || '').trim().toLowerCase()).filter(Boolean));
+  return assets.filter(a => !(a.asset_number || '').trim())
+    .sort((a, b) => (a.purchase_date || '').localeCompare(b.purchase_date || '') || natural.compare(a.description || '', b.description || '') || natural.compare(a.location || '', b.location || ''))
+    .map(a => {
+      const prefix = numberPrefix(a.category); let n = 1; while (used.has(`${prefix}-${String(n).padStart(4, '0')}`.toLowerCase())) n++;
+      const number = `${prefix}-${String(n).padStart(4, '0')}`; used.add(number.toLowerCase());
+      return { id: a.id, category: a.category, description: a.description, location: a.location || '', purchase_date: a.purchase_date, number };
+    });
 }
