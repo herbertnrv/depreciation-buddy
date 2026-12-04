@@ -61,3 +61,17 @@ export function balanceSheet(rows: StatRow[]) {
   return CLASS_ORDER.map(cls => { const t = sumRows(rows.filter(r => r.cls === cls));
     return { cls, cost: t.costClose, acc: t.accClose, nbv: t.nbvClose, priorCost: t.costOpen, priorAcc: t.accOpen, priorNbv: t.costOpen - t.accOpen }; });
 }
+export type StatFilter = { text?: string; cls?: AssetClass | ''; from?: string; to?: string; costCentre?: string; minPrice?: number; maxPrice?: number; status?: 'active' | 'fully' | 'disposed' | '' };
+export function statusKey(s: YearSchedule): 'active' | 'fully' | 'disposed' { return s.status === 'Disposed' ? 'disposed' : s.status === 'Fully depreciated' ? 'fully' : 'active'; }
+/** Filters schedules for the statutory view; totals are built from the returned subset. */
+export function filterSchedules(list: YearSchedule[], f: StatFilter): YearSchedule[] {
+  const q = (f.text || '').trim().toLowerCase();
+  return list.filter(s => { const a = s.asset, date = a.in_service_date || a.purchase_date, price = (a.purchase_price + (a.additional_costs || 0)) * (a.exchange_rate ?? 1);
+    if (q && ![a.asset_number, a.description, a.location, a.supplier, a.invoice_number].some(v => (v || '').toLowerCase().includes(q))) return false;
+    if (f.cls && classify(s.category, a.under_construction) !== f.cls) return false;
+    if (f.from && date < f.from) return false; if (f.to && date > f.to) return false;
+    if (f.costCentre && s.costCentre !== f.costCentre) return false;
+    if (f.minPrice != null && price < f.minPrice) return false; if (f.maxPrice != null && price > f.maxPrice) return false;
+    if (f.status && statusKey(s) !== f.status) return false;
+    return true; });
+}

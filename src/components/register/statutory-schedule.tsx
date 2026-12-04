@@ -1,12 +1,14 @@
-import { Fragment, useMemo } from 'react';
+import { Fragment, useMemo, useState } from 'react';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import * as XLSX from 'xlsx';
-import { FileSpreadsheet } from 'lucide-react';
+import { FileSpreadsheet, ChevronDown, ChevronRight, ArrowUp, ArrowDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { money, dateLabel } from '@/lib/asset-model';
 import { useSettings } from '@/lib/settings-context';
 import { useT } from '@/lib/i18n';
 import type { YearSchedule } from '@/lib/depreciation';
-import { statutoryRows, sumRows, groupPolicy, balanceSheet, CLASS_ORDER, CLASS_LABEL, AMOUNT_KEYS, type StatRow, type AmountKey } from '@/lib/statutory-schedule';
+import { statutoryRows, sumRows, groupPolicy, balanceSheet, CLASS_ORDER, CLASS_LABEL, AMOUNT_KEYS, type StatRow, type AmountKey, type StatFilter, type AssetClass, filterSchedules } from '@/lib/statutory-schedule';
 
 const HEAD: { key: AmountKey; label: string }[] = [
   { key: 'costOpen', label: '01.01.' }, { key: 'costAdd', label: 'Additions' }, { key: 'costDisp', label: 'Disposals' }, { key: 'costTransfer', label: 'Transfers' }, { key: 'costClose', label: '31.12.' },
@@ -16,8 +18,20 @@ const HEAD: { key: AmountKey; label: string }[] = [
 
 export function StatutorySchedule({ schedules, year }: { schedules: YearSchedule[]; year: number }) {
   const { settings } = useSettings(), t = useT(), cur = settings.reportingCurrency;
-  const rows = useMemo(() => statutoryRows(schedules), [schedules]);
-  const classes = CLASS_ORDER.map(cls => ({ cls, rows: rows.filter(r => r.cls === cls).sort((a, b) => a.category.localeCompare(b.category) || a.assetNumber.localeCompare(b.assetNumber, undefined, { numeric: true })) })).filter(g => g.rows.length);
+  const [mode, setMode] = useState<'summary' | 'grouped' | 'flat'>('summary');
+  const [dir, setDir] = useState<'asc' | 'desc'>('asc');
+  const [collapsed, setCollapsed] = useState<Set<AssetClass>>(new Set());
+  const [filter, setFilter] = useState<StatFilter>({});
+  const set = (patch: Partial<StatFilter>) => setFilter(f => ({ ...f, ...patch }));
+  const filtered = useMemo(() => filterSchedules(schedules, filter), [schedules, filter]);
+  const rows = useMemo(() => statutoryRows(filtered), [filtered]);
+  const costCentres = [...new Set(schedules.map(s => s.costCentre))].sort();
+  const byDate = (a: StatRow, b: StatRow) => (dir === 'asc' ? 1 : -1) * (a.date.localeCompare(b.date) || a.assetNumber.localeCompare(b.assetNumber, undefined, { numeric: true }));
+  const classes = CLASS_ORDER.map(cls => ({ cls, rows: rows.filter(r => r.cls === cls).sort(byDate) })).filter(g => g.rows.length);
+  const flatRows = [...rows].sort(byDate);
+  const toggle = (c: AssetClass) => setCollapsed(prev => { const n = new Set(prev); if (n.has(c)) n.delete(c); else n.add(c); return n; });
+  const num0 = (v: string) => v === '' ? undefined : Number(v);
+  const sel = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
   const total = sumRows(rows), bs = balanceSheet(rows);
   const f = (n: number) => money(n, cur);
   const num = (n: number) => <td className={`p-2 text-right font-mono whitespace-nowrap ${n < 0 ? 'text-destructive' : ''}`}>{f(n)}</td>;
@@ -26,9 +40,10 @@ export function StatutorySchedule({ schedules, year }: { schedules: YearSchedule
   const exportExcel = () => {
     const aoa: (string | number)[][] = [[settings.companyName], [`${t('Statutory asset schedule')} ${year} · ${cur}`], [],
       [t('Inv #'), t('Description'), t('Location'), t('Acquisition date'), ...HEAD.map((h, i) => `${i < 5 ? t('Cost') : i < 12 ? t('Acc. depr. & impairment') : t('Book value')} ${t(h.label)}`), t('Status')]];
-    for (const g of classes) {
+    if (mode === 'flat') for (const r of flatRows) aoa.push([r.assetNumber, r.description, r.location, dateLabel(r.date), ...AMOUNT_KEYS.map(k => Math.round(r[k])), r.fullyDepreciated ? t('Fully depreciated') : '']);
+    else for (const g of classes) {
       aoa.push([t(CLASS_LABEL[g.cls])]);
-      for (const r of g.rows) aoa.push([r.assetNumber, r.description, r.location, dateLabel(r.date), ...AMOUNT_KEYS.map(k => Math.round(r[k])), r.fullyDepreciated ? t('Fully depreciated') : '']);
+      if (mode !== 'summary') for (const r of g.rows) aoa.push([r.assetNumber, r.description, r.location, dateLabel(r.date), ...AMOUNT_KEYS.map(k => Math.round(r[k])), r.fullyDepreciated ? t('Fully depreciated') : '']);
       const s = sumRows(g.rows); aoa.push(['', `${t('Subtotal')} ${t(CLASS_LABEL[g.cls])}`, '', '', ...AMOUNT_KEYS.map(k => Math.round(s[k]))]);
     }
     aoa.push(['', t('TOTAL'), '', '', ...AMOUNT_KEYS.map(k => Math.round(total[k]))], [], [t('Balance sheet presentation'), '', '', '', year, year - 1]);
@@ -38,7 +53,24 @@ export function StatutorySchedule({ schedules, year }: { schedules: YearSchedule
   };
 
   return <div className="space-y-6">
+    <div className="flex flex-wrap items-end gap-3 rounded-md border border-border bg-card/50 p-3">
+      <div className="flex flex-col gap-1"><Label className="text-xs">{t('Search inv. no., description, location, supplier, invoice')}</Label><Input className="w-64 h-9" value={filter.text || ''} onChange={e => set({ text: e.target.value })} /></div>
+      <div className="flex flex-col gap-1"><Label className="text-xs">{t('Asset group')}</Label><select aria-label={t('Asset group')} className={sel} value={filter.cls || ''} onChange={e => set({ cls: e.target.value as AssetClass | '' })}><option value="">{t('All groups')}</option>{CLASS_ORDER.map(c => <option key={c} value={c}>{t(CLASS_LABEL[c])}</option>)}</select></div>
+      <div className="flex flex-col gap-1"><Label className="text-xs">{t('Acquisition date from')}</Label><Input type="date" className="w-40 h-9" value={filter.from || ''} onChange={e => set({ from: e.target.value || undefined })} /></div>
+      <div className="flex flex-col gap-1"><Label className="text-xs">{t('Acquisition date to')}</Label><Input type="date" className="w-40 h-9" value={filter.to || ''} onChange={e => set({ to: e.target.value || undefined })} /></div>
+      <div className="flex flex-col gap-1"><Label className="text-xs">{t('Cost centre')}</Label><select aria-label={t('Cost centre')} className={sel} value={filter.costCentre || ''} onChange={e => set({ costCentre: e.target.value || undefined })}><option value="">{t('All cost centres')}</option>{costCentres.map(c => <option key={c}>{c}</option>)}</select></div>
+      <div className="flex flex-col gap-1"><Label className="text-xs">{t('Price from')}</Label><Input type="number" min={0} className="w-32 h-9" value={filter.minPrice ?? ''} onChange={e => set({ minPrice: num0(e.target.value) })} /></div>
+      <div className="flex flex-col gap-1"><Label className="text-xs">{t('Price to')}</Label><Input type="number" min={0} className="w-32 h-9" value={filter.maxPrice ?? ''} onChange={e => set({ maxPrice: num0(e.target.value) })} /></div>
+      <div className="flex flex-col gap-1"><Label className="text-xs">{t('Status')}</Label><select aria-label={t('Status')} className={sel} value={filter.status || ''} onChange={e => set({ status: e.target.value as StatFilter['status'] })}><option value="">{t('All')}</option><option value="active">{t('Active')}</option><option value="fully">{t('Fully depreciated')}</option><option value="disposed">{t('Disposed')}</option></select></div>
+      <Button variant="outline" size="sm" className="h-9" onClick={() => setFilter({})}>{t('Reset filters')}</Button>
+      <p className="text-sm text-muted-foreground pb-2" aria-live="polite">{filtered.length} {t('of')} {schedules.length} {t('Assets')}</p>
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="tablist" className="inline-flex rounded-md border border-border bg-muted p-1">{([['summary', 'Totals per group'], ['grouped', 'Assets per group'], ['flat', 'All assets']] as const).map(([v, l]) => <Button key={v} role="tab" aria-selected={mode === v} size="sm" variant={mode === v ? 'default' : 'ghost'} onClick={() => setMode(v)}>{t(l)}</Button>)}</div>
+        {mode !== 'summary' && <Button variant="outline" size="sm" onClick={() => setDir(d => d === 'asc' ? 'desc' : 'asc')}>{dir === 'asc' ? <ArrowUp className="h-4 w-4 mr-1" /> : <ArrowDown className="h-4 w-4 mr-1" />}{t('Acquisition date')}</Button>}
+        {mode === 'grouped' && <><Button variant="ghost" size="sm" onClick={() => setCollapsed(new Set())}>{t('Expand all')}</Button><Button variant="ghost" size="sm" onClick={() => setCollapsed(new Set(CLASS_ORDER))}>{t('Collapse all')}</Button></>}
+      </div>
       <p className="text-sm text-muted-foreground">{t('Notes to the financial statements — based on IAS 16 and IAS 38')} · {cur}</p>
       <Button variant="outline" size="sm" onClick={exportExcel} disabled={!rows.length}><FileSpreadsheet className="h-4 w-4 mr-2" />Excel</Button>
     </div>
@@ -49,9 +81,15 @@ export function StatutorySchedule({ schedules, year }: { schedules: YearSchedule
           <tr>{['Inv #', 'Description', 'Location', 'Acquisition date'].map(h => <th key={h} className={`p-2 text-left whitespace-nowrap ${h === 'Description' ? 'sticky left-0 bg-muted' : ''}`}>{t(h)}</th>)}{HEAD.map((h, i) => <th key={h.key} className={`p-2 text-right whitespace-nowrap ${[0, 5, 12].includes(i) ? 'border-l border-border' : ''}`}>{t(h.label)}</th>)}</tr>
         </thead>
         <tbody>
-          {classes.map(g => { const s = sumRows(g.rows), p = groupPolicy(g.rows); return <Fragment key={g.cls}>
-            <tr className="bg-secondary/60"><td colSpan={18} className="p-2 font-semibold">{t(CLASS_LABEL[g.cls])}<span className="ml-3 font-normal text-muted-foreground">{t('Measurement model')}: {t(p.model)} · {t('Depreciation method')}: {g.cls==='construction'?t('No depreciation'):p.methods.map(method).join(', ')} · {t('Useful life (years)')}: {g.cls==='construction'?'–':p.life || '–'} · {t('Rate')}: {g.cls==='construction'?'–':p.rate || '–'}</span></td></tr>
-            {g.rows.map((r: StatRow, i) => <tr key={`${r.id}-${i}`} className="border-t border-border">
+          {mode === 'flat' && flatRows.map((r: StatRow, i: number) => <tr key={`${r.id}-${i}`} className="border-t border-border">
+              <td className="p-2 whitespace-nowrap">{r.assetNumber || '–'}</td>
+              <td className="p-2 sticky left-0 bg-card min-w-[180px]">{r.description}{r.fullyDepreciated && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('fully depreciated')}</span>}</td>
+              <td className="p-2">{r.location || '–'}</td><td className="p-2 whitespace-nowrap">{dateLabel(r.date)}</td>
+              {AMOUNT_KEYS.map(k => <Fragment key={k}>{num(r[k])}</Fragment>)}
+            </tr>)}
+          {mode !== 'flat' && classes.map(g => { const s = sumRows(g.rows), p = groupPolicy(g.rows), open = mode === 'grouped' && !collapsed.has(g.cls); return <Fragment key={g.cls}>
+            <tr className="bg-secondary/60"><td colSpan={18} className="p-2 font-semibold">{mode === 'grouped' ? <button type="button" aria-expanded={open} className="inline-flex items-center gap-1" onClick={() => toggle(g.cls)}>{open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}{t(CLASS_LABEL[g.cls])} ({g.rows.length})</button> : t(CLASS_LABEL[g.cls])}<span className="ml-3 font-normal text-muted-foreground">{t('Measurement model')}: {t(p.model)} · {t('Depreciation method')}: {g.cls==='construction'?t('No depreciation'):p.methods.map(method).join(', ')} · {t('Useful life (years)')}: {g.cls==='construction'?'–':p.life || '–'} · {t('Rate')}: {g.cls==='construction'?'–':p.rate || '–'}</span></td></tr>
+            {open && g.rows.map((r: StatRow, i: number) => <tr key={`${r.id}-${i}`} className="border-t border-border">
               <td className="p-2 whitespace-nowrap">{r.assetNumber || '–'}</td>
               <td className="p-2 sticky left-0 bg-card min-w-[180px]">{r.description}{r.fullyDepreciated && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('fully depreciated')}</span>}</td>
               <td className="p-2">{r.location || '–'}</td><td className="p-2 whitespace-nowrap">{dateLabel(r.date)}</td>

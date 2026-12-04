@@ -319,7 +319,7 @@ function SchedulePage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-md border border-border bg-card/50 p-3">
+      {view!=="statutory" &&       <div className="flex flex-wrap items-end gap-3 rounded-md border border-border bg-card/50 p-3">
         <div className="flex flex-col gap-1">
           <Label className="text-xs text-muted-foreground">{t('Search description / inv# / location')}</Label>
           <Input
@@ -355,7 +355,7 @@ function SchedulePage() {
         <div className="ml-auto text-xs text-muted-foreground">
           {schedules.length} {t("of")} {allSchedules.length} {t("Assets")}
         </div>
-      </div>
+      </div>}
 
       {isLoading && <p className="text-muted-foreground">{t("Loading…")}</p>}
       {error && <p className="text-destructive">{t("Failed to load assets.")}</p>}
@@ -373,7 +373,7 @@ function SchedulePage() {
       <div role="tablist" className="inline-flex rounded-md border border-border bg-muted p-1">
         {(["monthly","statutory"] as const).map(v=><Button key={v} role="tab" aria-selected={(view??"monthly")===v} size="sm" variant={(view??"monthly")===v?"default":"ghost"} onClick={()=>navigate({search:(prev:Search)=>({...prev,view:v==="monthly"?undefined:v})})}>{t(v==="monthly"?"Monthly view":"Statutory asset schedule")}</Button>)}
       </div>
-      {view==="statutory" && schedules.length>0 && <StatutorySchedule schedules={schedules} year={year}/>}
+      {view==="statutory" && allSchedules.length>0 && <StatutorySchedule schedules={allSchedules} year={year}/>}
       {view!=="statutory" && schedules.length > 0 && (
         <div className="rounded-lg border border-border bg-card overflow-auto max-h-[calc(100vh-240px)]">
           <table className="w-full text-xs">

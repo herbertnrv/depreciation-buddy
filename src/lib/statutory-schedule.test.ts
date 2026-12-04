@@ -26,3 +26,15 @@ it('class transfer nets to zero in total and balance sheet equals totals', () =>
   const t = sumRows(rows); expect(t.costTransfer).toBe(0); expect(t.accTransfer).toBeCloseTo(0); expect(t.nbvClose).toBeCloseTo(s.closingNBV);
   const bs = balanceSheet(rows); expect(bs.reduce((x, b) => x + b.nbv, 0)).toBeCloseTo(s.closingNBV); expect(bs.reduce((x, b) => x + b.priorNbv, 0)).toBeCloseTo(s.openingNBV);
 });
+import { filterSchedules } from './statutory-schedule';
+it('filters by text, group, date range, cost centre, price and status', () => {
+  const list = [computeYearSchedule({ ...base, supplier: 'Bosch', cost_centre: 'Restaurant' }, 2026), computeYearSchedule({ ...base, id: 'b', asset_number: 'S-9', category: 'Software', description: 'PMS', purchase_date: '2025-06-01', purchase_price: 30000000, invoice_number: 'RE-77' }, 2026), computeYearSchedule({ ...base, id: 'c', purchase_date: '2015-01-01', purchase_price: 5000000 }, 2026)];
+  expect(filterSchedules(list, { text: 'bosch' }).map(s => s.asset.id)).toEqual(['a']);
+  expect(filterSchedules(list, { text: 're-77' }).map(s => s.asset.id)).toEqual(['b']);
+  expect(filterSchedules(list, { cls: 'intangible' }).map(s => s.asset.id)).toEqual(['b']);
+  expect(filterSchedules(list, { from: '2024-01-01', to: '2024-12-31' }).map(s => s.asset.id)).toEqual(['a']);
+  expect(filterSchedules(list, { costCentre: 'Restaurant' }).map(s => s.asset.id)).toEqual(['a']);
+  expect(filterSchedules(list, { minPrice: 10000000, maxPrice: 50000000 }).map(s => s.asset.id)).toEqual(['b']);
+  expect(filterSchedules(list, { status: 'fully' }).map(s => s.asset.id)).toEqual(['c']);
+  expect(sumRows(statutoryRows(filterSchedules(list, { status: 'fully' }))).costClose).toBe(5000000);
+});
