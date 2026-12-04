@@ -38,3 +38,13 @@ it('filters by text, group, date range, cost centre, price and status', () => {
   expect(filterSchedules(list, { status: 'fully' }).map(s => s.asset.id)).toEqual(['c']);
   expect(sumRows(statutoryRows(filterSchedules(list, { status: 'fully' }))).costClose).toBe(5000000);
 });
+import { statutoryTable, title, label } from './statutory-export';
+it('report table has no month columns; summary mode has only group totals and total', () => {
+  const rows = statutoryRows([computeYearSchedule(base, 2026), computeYearSchedule({ ...base, id: 'b', category: 'Software' }, 2026)]);
+  const sum = statutoryTable({ rows, mode: 'summary', dir: 'asc', lang: 'EN' });
+  expect(sum.lead.length + sum.amountHead.length).toBe(15); expect(sum.amountHead).not.toContain('Jan');
+  expect(sum.body.map(r => r.kind)).toEqual(['subtotal', 'subtotal', 'total']);
+  expect(statutoryTable({ rows, mode: 'grouped', dir: 'asc', lang: 'EN' }).body.filter(r => r.kind === 'asset')).toHaveLength(2);
+  expect(title(2026, 'DEEN')).toBe('Anlagespiegel zum 31.12.2026 / Fixed Asset Schedule');
+  expect(label('Book value', 'DEEN')).toBe('Buchwert / Book value');
+});

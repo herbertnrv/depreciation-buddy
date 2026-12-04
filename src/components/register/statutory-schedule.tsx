@@ -1,9 +1,10 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import * as XLSX from 'xlsx';
-import { FileSpreadsheet, ChevronDown, ChevronRight, ArrowUp, ArrowDown } from 'lucide-react';
+import { FileText, Printer, FileSpreadsheet, ChevronDown, ChevronRight, ArrowUp, ArrowDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
+import { downloadStatutoryPDF, printStatutory, downloadStatutoryExcel, type ReportLang, type ReportMode } from '@/lib/statutory-export';
 import { money, dateLabel } from '@/lib/asset-model';
 import { useSettings } from '@/lib/settings-context';
 import { useT } from '@/lib/i18n';
@@ -34,25 +35,16 @@ export function StatutorySchedule({ schedules, year }: { schedules: YearSchedule
   const sel = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
   const total = sumRows(rows), bs = balanceSheet(rows);
   const f = (n: number) => money(n, cur);
-  const num = (n: number) => <td className={`p-2 text-right font-mono whitespace-nowrap ${n < 0 ? 'text-destructive' : ''}`}>{f(n)}</td>;
+  const num = (n: number, k?: AmountKey) => <td className={`p-2 text-right font-mono whitespace-nowrap ${k ? (AMOUNT_KEYS.indexOf(k) < 5 ? 'bg-primary/5' : AMOUNT_KEYS.indexOf(k) < 12 ? 'bg-accent/30' : 'bg-secondary/50') : ''} ${n < 0 ? 'text-destructive' : ''}`}>{f(n)}</td>;
   const method = (m: string) => t(m === 'none' ? 'No depreciation' : m === 'declining-balance' ? 'Declining balance' : 'Straight-line');
 
-  const exportExcel = () => {
-    const aoa: (string | number)[][] = [[settings.companyName], [`${t('Statutory asset schedule')} ${year} · ${cur}`], [],
-      [t('Inv #'), t('Description'), t('Location'), t('Acquisition date'), ...HEAD.map((h, i) => `${i < 5 ? t('Cost') : i < 12 ? t('Acc. depr. & impairment') : t('Book value')} ${t(h.label)}`), t('Status')]];
-    if (mode === 'flat') for (const r of flatRows) aoa.push([r.assetNumber, r.description, r.location, dateLabel(r.date), ...AMOUNT_KEYS.map(k => Math.round(r[k])), r.fullyDepreciated ? t('Fully depreciated') : '']);
-    else for (const g of classes) {
-      aoa.push([t(CLASS_LABEL[g.cls])]);
-      if (mode !== 'summary') for (const r of g.rows) aoa.push([r.assetNumber, r.description, r.location, dateLabel(r.date), ...AMOUNT_KEYS.map(k => Math.round(r[k])), r.fullyDepreciated ? t('Fully depreciated') : '']);
-      const s = sumRows(g.rows); aoa.push(['', `${t('Subtotal')} ${t(CLASS_LABEL[g.cls])}`, '', '', ...AMOUNT_KEYS.map(k => Math.round(s[k]))]);
-    }
-    aoa.push(['', t('TOTAL'), '', '', ...AMOUNT_KEYS.map(k => Math.round(total[k]))], [], [t('Balance sheet presentation'), '', '', '', year, year - 1]);
-    for (const b of bs.filter(b => b.cost || b.priorCost)) aoa.push([t(CLASS_LABEL[b.cls])], ['', t('Cost'), '', '', b.cost, b.priorCost], ['', t('Less accumulated depreciation and impairment'), '', '', -b.acc, -b.priorAcc], ['', t('Book value'), '', '', b.nbv, b.priorNbv]);
-    const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch: 12 }, { wch: 36 }, { wch: 16 }, { wch: 12 }, ...AMOUNT_KEYS.map(() => ({ wch: 15 }))];
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Asset schedule'); XLSX.writeFile(wb, `statutory-asset-schedule-${year}.xlsx`);
-  };
-
+  const [lang, setLang] = useState<ReportLang>(settings.language === 'DE' ? 'DE' : 'EN');
+  const isFiltered = Object.values(filter).some(v => v !== undefined && v !== '');
+  const input = (m: ReportMode) => ({ rows, year, mode: m, dir, lang, filtered: isFiltered, settings });
+  const run = (fn: () => void) => { try { fn(); } catch (e) { toast.error(t((e as Error).message)); } };
+  const kpis = [['Acquisition cost', total.costClose], ['Depreciation for the year', total.depr], ['Accumulated depreciation and impairment', total.accClose], ['Book value', total.nbvClose], ['31.12. prior year', total.nbvPrior]] as const;
   return <div className="space-y-6">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-5">{kpis.map(([k, v]) => <div key={k} className="rounded-lg border border-border bg-card p-3"><p className="text-xs text-muted-foreground">{t(k)}{k === '31.12. prior year' ? ` (${t('Book value')})` : ''}</p><p className="mt-1 text-lg font-semibold font-mono text-right">{f(v)}</p><p className="text-[10px] text-right text-muted-foreground">{cur}</p></div>)}</div>
     <div className="flex flex-wrap items-end gap-3 rounded-md border border-border bg-card/50 p-3">
       <div className="flex flex-col gap-1"><Label className="text-xs">{t('Search inv. no., description, location, supplier, invoice')}</Label><Input className="w-64 h-9" value={filter.text || ''} onChange={e => set({ text: e.target.value })} /></div>
       <div className="flex flex-col gap-1"><Label className="text-xs">{t('Asset group')}</Label><select aria-label={t('Asset group')} className={sel} value={filter.cls || ''} onChange={e => set({ cls: e.target.value as AssetClass | '' })}><option value="">{t('All groups')}</option>{CLASS_ORDER.map(c => <option key={c} value={c}>{t(CLASS_LABEL[c])}</option>)}</select></div>
@@ -72,32 +64,39 @@ export function StatutorySchedule({ schedules, year }: { schedules: YearSchedule
         {mode === 'grouped' && <><Button variant="ghost" size="sm" onClick={() => setCollapsed(new Set())}>{t('Expand all')}</Button><Button variant="ghost" size="sm" onClick={() => setCollapsed(new Set(CLASS_ORDER))}>{t('Collapse all')}</Button></>}
       </div>
       <p className="text-sm text-muted-foreground">{t('Notes to the financial statements — based on IAS 16 and IAS 38')} · {cur}</p>
-      <Button variant="outline" size="sm" onClick={exportExcel} disabled={!rows.length}><FileSpreadsheet className="h-4 w-4 mr-2" />Excel</Button>
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <select aria-label={t('Report language')} className={sel} value={lang} onChange={e => setLang(e.target.value as ReportLang)}><option value="DE">Deutsch</option><option value="EN">English</option><option value="DEEN">DE / EN</option></select>
+      <Button variant="outline" size="sm" disabled={!rows.length} onClick={() => run(() => downloadStatutoryPDF(input(mode)))}><FileText className="h-4 w-4 mr-2" />PDF</Button>
+      <Button variant="outline" size="sm" disabled={!rows.length} onClick={() => run(() => printStatutory(input(mode)))}><Printer className="h-4 w-4 mr-2" />{t('Print')}</Button>
+      <Button variant="outline" size="sm" disabled={!rows.length} onClick={() => run(() => downloadStatutoryExcel(input(mode)))}><FileSpreadsheet className="h-4 w-4 mr-2" />Excel</Button>
+      <Button variant="outline" size="sm" disabled={!rows.length} onClick={() => run(() => downloadStatutoryPDF(input('summary')))}><FileText className="h-4 w-4 mr-2" />{t('Summary')}</Button>
+      {isFiltered && <span className="rounded bg-accent px-2 py-1 text-xs text-accent-foreground">{t('Extract')}</span>}
     </div>
     <div className="rounded-lg border border-border bg-card overflow-auto max-h-[calc(100vh-240px)]">
       <table className="w-full text-xs">
         <thead className="bg-muted sticky top-0 z-10">
-          <tr><th colSpan={4} className="p-2 text-left sticky left-0 bg-muted"></th><th colSpan={5} className="p-2 border-l border-border">{t('Acquisition cost')}</th><th colSpan={7} className="p-2 border-l border-border">{t('Accumulated depreciation and impairment')}</th><th colSpan={2} className="p-2 border-l border-border">{t('Book value')}</th></tr>
-          <tr>{['Inv #', 'Description', 'Location', 'Acquisition date'].map(h => <th key={h} className={`p-2 text-left whitespace-nowrap ${h === 'Description' ? 'sticky left-0 bg-muted' : ''}`}>{t(h)}</th>)}{HEAD.map((h, i) => <th key={h.key} className={`p-2 text-right whitespace-nowrap ${[0, 5, 12].includes(i) ? 'border-l border-border' : ''}`}>{t(h.label)}</th>)}</tr>
+          <tr><th colSpan={4} className="p-2 text-left bg-muted"></th><th colSpan={5} className="p-2 border-l border-border">{t('Acquisition cost')}</th><th colSpan={7} className="p-2 border-l border-border">{t('Accumulated depreciation and impairment')}</th><th colSpan={2} className="p-2 border-l border-border">{t('Book value')}</th></tr>
+          <tr>{['Inv #', 'Description', 'Location', 'Acquisition date'].map(h => <th key={h} className={`p-2 text-left whitespace-nowrap ${h === 'Inv #' ? 'sticky left-0 z-20 bg-muted w-24 min-w-24' : h === 'Description' ? 'sticky left-24 z-20 bg-muted' : ''}`}>{t(h)}</th>)}{HEAD.map((h, i) => <th key={h.key} className={`p-2 text-right whitespace-nowrap ${[0, 5, 12].includes(i) ? 'border-l border-border' : ''}`}>{t(h.label)}</th>)}</tr>
         </thead>
         <tbody>
           {mode === 'flat' && flatRows.map((r: StatRow, i: number) => <tr key={`${r.id}-${i}`} className="border-t border-border">
-              <td className="p-2 whitespace-nowrap">{r.assetNumber || '–'}</td>
-              <td className="p-2 sticky left-0 bg-card min-w-[180px]">{r.description}{r.fullyDepreciated && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('fully depreciated')}</span>}</td>
+              <td className="p-2 whitespace-nowrap sticky left-0 bg-card w-24 min-w-24">{r.assetNumber || '–'}</td>
+              <td className="p-2 sticky left-24 bg-card min-w-[180px]">{r.description}{r.fullyDepreciated && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('fully depreciated')}</span>}</td>
               <td className="p-2">{r.location || '–'}</td><td className="p-2 whitespace-nowrap">{dateLabel(r.date)}</td>
-              {AMOUNT_KEYS.map(k => <Fragment key={k}>{num(r[k])}</Fragment>)}
+              {AMOUNT_KEYS.map(k => <Fragment key={k}>{num(r[k], k)}</Fragment>)}
             </tr>)}
           {mode !== 'flat' && classes.map(g => { const s = sumRows(g.rows), p = groupPolicy(g.rows), open = mode === 'grouped' && !collapsed.has(g.cls); return <Fragment key={g.cls}>
             <tr className="bg-secondary/60"><td colSpan={18} className="p-2 font-semibold">{mode === 'grouped' ? <button type="button" aria-expanded={open} className="inline-flex items-center gap-1" onClick={() => toggle(g.cls)}>{open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}{t(CLASS_LABEL[g.cls])} ({g.rows.length})</button> : t(CLASS_LABEL[g.cls])}<span className="ml-3 font-normal text-muted-foreground">{t('Measurement model')}: {t(p.model)} · {t('Depreciation method')}: {g.cls==='construction'?t('No depreciation'):p.methods.map(method).join(', ')} · {t('Useful life (years)')}: {g.cls==='construction'?'–':p.life || '–'} · {t('Rate')}: {g.cls==='construction'?'–':p.rate || '–'}</span></td></tr>
             {open && g.rows.map((r: StatRow, i: number) => <tr key={`${r.id}-${i}`} className="border-t border-border">
-              <td className="p-2 whitespace-nowrap">{r.assetNumber || '–'}</td>
-              <td className="p-2 sticky left-0 bg-card min-w-[180px]">{r.description}{r.fullyDepreciated && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('fully depreciated')}</span>}</td>
+              <td className="p-2 whitespace-nowrap sticky left-0 bg-card w-24 min-w-24">{r.assetNumber || '–'}</td>
+              <td className="p-2 sticky left-24 bg-card min-w-[180px]">{r.description}{r.fullyDepreciated && <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t('fully depreciated')}</span>}</td>
               <td className="p-2">{r.location || '–'}</td><td className="p-2 whitespace-nowrap">{dateLabel(r.date)}</td>
-              {AMOUNT_KEYS.map(k => <Fragment key={k}>{num(r[k])}</Fragment>)}
+              {AMOUNT_KEYS.map(k => <Fragment key={k}>{num(r[k], k)}</Fragment>)}
             </tr>)}
-            <tr className="border-t border-border font-semibold bg-muted/40"><td colSpan={4} className="p-2">{t('Subtotal')} {t(CLASS_LABEL[g.cls])}</td>{AMOUNT_KEYS.map(k => <Fragment key={k}>{num(s[k])}</Fragment>)}</tr>
+            <tr className="border-t border-border font-semibold bg-muted/40"><td colSpan={4} className="p-2">{t('Subtotal')} {t(CLASS_LABEL[g.cls])}</td>{AMOUNT_KEYS.map(k => <Fragment key={k}>{num(s[k], k)}</Fragment>)}</tr>
           </Fragment>; })}
-          <tr className="border-t-2 border-foreground font-bold"><td colSpan={4} className="p-2">{t('TOTAL')}</td>{AMOUNT_KEYS.map(k => <Fragment key={k}>{num(total[k])}</Fragment>)}</tr>
+          <tr className="border-t-2 border-foreground font-bold"><td colSpan={4} className="p-2">{t('TOTAL')}</td>{AMOUNT_KEYS.map(k => <Fragment key={k}>{num(total[k], k)}</Fragment>)}</tr>
         </tbody>
       </table>
     </div>

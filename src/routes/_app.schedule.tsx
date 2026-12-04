@@ -272,6 +272,7 @@ function SchedulePage() {
               </SelectContent>
             </Select>
           </div>
+          {view!=="statutory" && <>
           <Button
             variant="outline"
             size="sm"
@@ -305,6 +306,7 @@ function SchedulePage() {
           >
             Print
           </Button>
+          </>}
           <div className="flex items-center gap-2 ml-2">
             <Button variant="outline" size="icon" onClick={() => setYear(-1)} aria-label="Previous year">
               <ChevronLeft className="h-4 w-4" />
