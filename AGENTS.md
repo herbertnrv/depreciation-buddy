@@ -21,3 +21,4 @@
 - Derive monthly vouchers from schedule displayMonths without changing the engine; persist entire posted vouchers in IndexedDB with backups and compare against live recalculation to expose differences.
 - Keep annual acquisition reports at /additions based on purchase-year master records (including disposals and construction), using shared totalCost without changing depreciation; exports use the same pure selection.
 - Build the statutory asset schedule (/schedule?view=statutory) as a pure view over existing YearSchedule results; classify PPE/intangible/construction from category and construction flag without storing new data.
+- Year closing only via explicit closeYear() from the Close year button after 31.12. of that year; never auto-close. Only the latest closed year may be reopened (reason, prior backup, audit); additions/date moves into closed years are rejected because frozen schedules would silently omit them.

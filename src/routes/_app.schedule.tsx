@@ -3,7 +3,7 @@ import { SummaryDialog } from '@/components/register/summary-dialog';
 import { StatutorySchedule } from '@/components/register/statutory-schedule';
 import { useSettings } from '@/lib/settings-context';
 import { useT } from '@/lib/i18n';
-import { schedulesForYear,closeYear,db } from '@/lib/local-db';
+import { schedulesForYear,db } from '@/lib/local-db';
 import { useQuery,useQueryClient } from '@tanstack/react-query';
 import { useHydrated } from '@tanstack/react-router';
 import { money,dateLabel } from '@/lib/asset-model';
@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { useMemo, useState } from "react";
+import { YearClosing } from '@/components/register/year-closing';
 import { useAssets } from "@/lib/use-assets";
 import {
   computeYearSchedule,
@@ -131,7 +132,6 @@ function SchedulePage() {
 
   const {settings}=useSettings(),t=useT(),qc=useQueryClient(),hydrated=useHydrated();
   const report=useQuery({queryKey:['report',year,assets,settings],queryFn:()=>schedulesForYear(year,settings),enabled:hydrated});
-  const closed=useQuery({queryKey:['closed',year],queryFn:()=>db().closed_years.get(year),enabled:hydrated});
   const allSchedules=report.data||[];
   const fmt=(n:number)=>money(n,settings.reportingCurrency);
 
@@ -248,7 +248,7 @@ function SchedulePage() {
 
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" disabled={!!closed.data} onClick={async()=>{if(!confirm(settings.language==='DE'?`Jahr ${year} endgültig abschließen?`:`Close year ${year}? Figures will be frozen.`))return;try{await closeYear(year);await qc.invalidateQueries();}catch(e){toast.error(t((e as Error).message));}}}>{t(closed.data?'Closed':'Close year')}</Button>
+          <YearClosing year={year}/>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">{t('Category')}</span>
             <Select value={category ?? "__all__"} onValueChange={setCategory}>

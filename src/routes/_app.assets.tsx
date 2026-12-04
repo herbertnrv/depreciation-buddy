@@ -1,3 +1,4 @@
+import { backupClosedYears } from '@/lib/local-db';
 import { AssetEditor } from '@/components/register/asset-editor';
 import { AssetEvents } from '@/components/register/asset-events';
 import { AuditDialog } from '@/components/register/audit-dialog';
@@ -219,6 +220,8 @@ function RestoreButton() {
   const onFile = async (file: File) => {
     try {
       const text = await file.text();
+      const years = backupClosedYears(text);
+      if (years.length && !confirm(t('WARNING: This backup contains closed years') + `: ${years.join(', ')}.\n` + t('Restoring it brings back these year closings and their frozen figures. Continue?'))) return;
       const mode = confirm(
         t("OK = REPLACE all existing data with the backup\nCancel = MERGE backup into current data"),
       )

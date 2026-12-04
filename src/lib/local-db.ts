@@ -64,7 +64,7 @@ async function assertValid(asset: AssetInput, exceptId?:string, pending:AssetInp
   if(fraction>1+1e-9) throw new Error('Total disposals cannot exceed 100% of the original asset.');
   for(const e of asset.impairments||[]) if(!(e.amount>0)||!e.reason.trim()||e.date<asset.purchase_date||e.date>now().slice(0,10)) throw new Error('Impairment requires a positive amount, a reason, and a date between purchase and today.');
   const lastClosed=(await db().closed_years.orderBy('year').last())?.year;
-  if(lastClosed!==undefined && !exceptId && Number(asset.purchase_date.slice(0,4))<=lastClosed) { /* late entries become next-period adjustments */ }
+  if(lastClosed!==undefined && !exceptId && Number(asset.purchase_date.slice(0,4))<=lastClosed) throw new Error(`Year ${lastClosed} is closed. Additions dated in a closed year are not allowed; reopen the year first or use a date in an open year.`);
 }
 export async function automaticSnapshot() {
   const data=await backupData(); await db().snapshots.add({id:uuid(),date:now(),data:JSON.stringify(data)});
@@ -84,6 +84,8 @@ export const localAssets={
       if(patch.disposal_date!==undefined && patch.disposals_history===undefined) next.disposals_history=patch.disposal_date?[{date:patch.disposal_date,type:'Sale',fraction:1,proceeds:0,costs:0}]:[];
       const closed=(await db().closed_years.orderBy('year').last())?.year;
       if(closed!==undefined) {
+        const py=(d:string)=>Number(d.slice(0,4));
+        if(old.purchase_date!==next.purchase_date&&(py(old.purchase_date)<=closed||py(next.purchase_date)<=closed)) throw new Error(`Year ${closed} is closed. The purchase date cannot be moved into or out of a closed year; reopen the year first.`);
         for(const key of ['disposals_history','impairments','transfers'] as const) {
           const historical=(events:typeof next[typeof key])=>(events||[]).filter(e=>Number(e.date.slice(0,4))<=closed);
           if(JSON.stringify(historical(old[key]))!==JSON.stringify(historical(next[key]))) throw new Error('This period is closed. Date the new transaction in an open year.');
@@ -132,9 +134,13 @@ export async function schedulesForYear(year:number,settings?:Settings):Promise<Y
 export async function saveLedgerBalances(year:number,balances:LedgerBalances) {
  await db().reconciliation_balances.put({year,balances});await automaticSnapshot();
 }
-export async function closeYear(year:number) {
+/** Year closing happens only through this explicit call (Close year button + confirmation); nothing closes automatically. */
+export function canCloseYear(year:number,today=new Date()){return today.toISOString().slice(0,10)>`${year}-12-31`;}
+export async function closeYear(year:number,today=new Date()) {
+ if(!canCloseYear(year,today))throw new Error(`Year ${year} can only be closed after 31.12.${year}.`);
  await db().transaction('rw',[db().fixed_assets,db().settings,db().closed_years,db().audit,db().snapshots,db().counts,db().reconciliation_balances,db().posted_months],async()=>{
   if(await db().closed_years.get(year))throw new Error('Year already closed.');
+  const last=(await db().closed_years.orderBy('year').last())?.year;if(last!==undefined&&year<last)throw new Error('A later year is already closed.');
   const settings=await getSettings(),schedules=await schedulesForYear(year,settings);
   await db().closed_years.add({year,date:now(),settings,schedules});
   await logChanges('project','Close year',{}, {year});await automaticSnapshot();
@@ -158,3 +164,22 @@ export async function reopenMonth(id:string,initials:string){
   await db().posted_months.delete(id);await logChanges(id,'Reopen month',old,{reopenedAt:now(),initials:initials.trim()});
  });await automaticSnapshot();
 }
+
+export async function reopenYear(year:number,reason:string){
+ if(!reason.trim())throw new Error('Enter a reason for reopening the year.');
+ const last=(await db().closed_years.orderBy('year').last())?.year;
+ if(last!==year)throw new Error('Only the most recently closed year can be reopened.');
+ await automaticSnapshot();
+ await db().transaction('rw',db().closed_years,db().audit,async()=>{
+  const old=await db().closed_years.get(year);if(!old)throw new Error('Year is not closed.');
+  await db().closed_years.delete(year);
+  await logChanges('project','Reopen year',{year,closedAt:old.date},{year,reopenedAt:now(),reason:reason.trim()});
+ });await automaticSnapshot();
+}
+/** Assets in the live register that belong to a closed year but are missing from its frozen schedule. */
+export async function missingFromClosedYear(year:number){
+ const closed=await db().closed_years.get(year);if(!closed)return [];
+ const settings=await getSettings(),ids=new Set(closed.schedules.map(s=>s.asset.id));
+ return (await localAssets.list()).filter(a=>!ids.has(a.id)&&scheduleVisible(computeYearSchedule(a,year,settings)));
+}
+export function backupClosedYears(json:string):number[]{try{const d=JSON.parse(json);return Array.isArray(d.closed_years)?d.closed_years.map((c:{year:number})=>c.year).sort():[];}catch{return [];}}

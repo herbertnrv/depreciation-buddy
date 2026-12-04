@@ -24,6 +24,7 @@ const de:Record<string,string>={
  'Disposal percentage must be positive; proceeds and costs cannot be negative.':'Der Abgangsanteil muss positiv sein; Erlöse und Kosten dürfen nicht negativ sein.',
  'Total disposals cannot exceed 100% of the original asset.':'Die Abgänge dürfen insgesamt 100 % des ursprünglichen Anlageguts nicht überschreiten.',
  'Impairment requires a positive amount, a reason, and a date between purchase and today.':'Wertminderung benötigt einen positiven Betrag, einen Grund und ein Datum zwischen Anschaffung und heute.',
+ 'WARNING: This backup contains closed years':'ACHTUNG: Diese Sicherung enthält abgeschlossene Jahre','Restoring it brings back these year closings and their frozen figures. Continue?':'Beim Wiederherstellen werden diese Jahresabschlüsse mit ihren eingefrorenen Werten übernommen. Fortfahren?',
  'This period is closed. Date the new transaction in an open year.':'Diese Periode ist abgeschlossen. Verwenden Sie ein Datum in einem offenen Jahr.',
  'Reporting currency and convention are locked after the first year closing.':'Berichtswährung und Konvention sind nach dem ersten Jahresabschluss gesperrt.',
  'Year already closed.':'Das Jahr ist bereits abgeschlossen.','Asset not found.':'Anlagegut nicht gefunden.',
